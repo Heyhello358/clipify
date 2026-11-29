@@ -224,7 +224,7 @@ export default function App() {
               <div className="field"><label>Command template (owner)</label>
                 <input value={mcCommand} onChange={e => setMcCommand(e.target.value)} placeholder="lp user {clipify_user} parent add vip" /></div>
               <button className="primary" onClick={requestMcLink}><Link2 size={14} /> Request one-time link</button>
-              {mcResult && <pre className="mcresult">{mcResult}</pre>}
+              {mcResult && <pre className={'mcresult'}>{mcResult}</pre>}
             </div>
           </section>
         )}
