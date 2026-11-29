@@ -1,15 +1,21 @@
 [package]
-name="clipify"
-version="0.1.0"
-edition="2021"
+name = "clipify"
+version = "0.1.0"
+description = "Clipify – gameplay clipping app"
+authors = ["Clipify"]
+edition = "2021"
+
 [lib]
-name="clipify_lib"
-crate-type=["staticlib","cdylib","rlib"]
+name = "clipify_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
-tauri-build={version="2",features=[]}
+tauri-build = { version = "2", features = [] }
+
 [dependencies]
-tauri={version="2",features=[]}
-serde={version="1",features=["derive"]}
-serde_json="1"
-tauri-plugin-global-shortcut="2"
-tauri-plugin-autostart="2"
+tauri = { version = "2", features = [] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
