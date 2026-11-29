@@ -28,9 +28,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "icon": [
-      "icons/icon.png"
-    ],
+    "icon": [],
     "windows": {
       "nsis": {
         "installMode": "currentUser"
