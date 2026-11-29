@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Clipify",
         "width": 1080,
         "height": 720,
@@ -28,7 +29,12 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "icon": [],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
     "windows": {
       "nsis": {
         "installMode": "currentUser"
