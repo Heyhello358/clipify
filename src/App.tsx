@@ -159,7 +159,7 @@ export default function App() {
             {loggingIn ? "Waiting for Discord…" : "Continue with Discord"}
           </button>
           <p className="gate-hint">Opens your browser. Keep Clipify open until you finish.</p>
-          <p className="gate-error">{notice.includes("timed") || notice.includes("Port") || notice.includes("error") ? notice : null}</p>
+          <p className="gate-error">{(notice.includes("timed") || notice.includes("Port") || notice.includes("error")) ? notice : ""}</p>
         </div>
       </div>
     );
@@ -197,7 +197,6 @@ export default function App() {
           <div className="version">CLIPIFY <span>v0.1.0</span></div>
         </div>
       </aside>
-
       <main className="main">
         <header className="top">
           <div className="crumb">Clipify <span>/</span> {page === "home" ? "Overview" : page === "clips" ? "My clips" : page === "friends" ? "Friends" : page === "minecraft" ? "Minecraft" : "Settings"}</div>
@@ -206,7 +205,6 @@ export default function App() {
             {s.discord_avatar ? <img src={s.discord_avatar} alt="" className="top-avatar" /> : <b>{(s.discord_user || "C")[0]}</b>}
           </div>
         </header>
-
         {page === "home" && (
           <section className="content">
             <div className="welcome">
@@ -256,7 +254,6 @@ export default function App() {
             </div>
           </section>
         )}
-
         {page === "clips" && (
           <section className="content">
             <div className="eyebrow">YOUR LIBRARY</div>
@@ -276,19 +273,18 @@ export default function App() {
             )}
           </section>
         )}
-
         {page === "friends" && (
           <section className="content">
             <div className="eyebrow">SOCIAL</div>
             <h1>Friends and servers</h1>
-            <p className="muted">Suggestions from your Discord account. Full friend list needs Discord API approval; servers always show.</p>
+            <p className="muted">Suggestions from Discord. Full friends list needs Discord API approval; your servers always show.</p>
             <button className="ghost" style={{ marginBottom: 16 }} onClick={loadFriends} disabled={friendsLoading}>
               <RefreshCw size={14} className={friendsLoading ? "spin" : undefined} /> Refresh
             </button>
             {friendsLoading && friends.length === 0 ? (
               <p className="muted">Loading…</p>
             ) : friends.length === 0 ? (
-              <div className="empty"><Users size={28} /><h3>No suggestions yet</h3><p>Join Discord servers or grant friends access when Discord approves it.</p></div>
+              <div className="empty"><Users size={28} /><h3>No suggestions yet</h3><p>Join Discord servers or wait for friends API access.</p></div>
             ) : (
               <div className="friendgrid">
                 {friends.map(f => (
@@ -305,12 +301,11 @@ export default function App() {
             )}
           </section>
         )}
-
         {page === "minecraft" && (
           <section className="content">
             <div className="eyebrow">SERVER LINK</div>
             <h1>Minecraft</h1>
-            <p className="muted">One-time link per Clipify account + Minecraft user + server. Use <code>{"{clipify_user}"}</code> in the command.</p>
+            <p className="muted">One-time link per account. Use the clipify_user placeholder in the command.</p>
             <div className="panel">
               <div className="field"><label>Server id</label>
                 <input value={mcServer} onChange={e => setMcServer(e.target.value)} placeholder="my-smp" /></div>
@@ -319,13 +314,12 @@ export default function App() {
               <div className="field"><label>Your Minecraft name</label>
                 <input value={mcPlayer} onChange={e => setMcPlayer(e.target.value)} placeholder="Steve" /></div>
               <div className="field"><label>Command template (owner)</label>
-                <input value={mcCommand} onChange={e => setMcCommand(e.target.value)} placeholder="lp user {clipify_user} parent add vip" /></div>
+                <input value={mcCommand} onChange={e => setMcCommand(e.target.value)} placeholder="lp user placeholder parent add vip" /></div>
               <button className="primary" onClick={requestMcLink}><Link2 size={14} /> Request one-time link</button>
               {mcResult && <pre className="mcresult">{mcResult}</pre>}
             </div>
           </section>
         )}
-
         {page === "settings" && (
           <section className="content">
             <div className="eyebrow">PREFERENCES</div>
@@ -380,7 +374,6 @@ export default function App() {
             </div>
           </section>
         )}
-
         <footer>
           <span><i /> {notice}</span>
           <span>{s.game ? `Clipping: ${s.game}` : "Made for your best moments."}</span>
