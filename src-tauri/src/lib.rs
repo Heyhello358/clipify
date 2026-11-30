@@ -10,7 +10,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 mod auth;
 mod win;
-use auth::{avatar_url, clear_session, discord_oauth_login, friend_suggestions, load_session, open_browser, DiscordSession};
+use auth::{avatar_url, clear_session, discord_oauth_login, friend_suggestions, load_session, open_browser, DiscordSession, OWNER_DISCORD_ID};
 
 struct AppState {
     seconds: Mutex<u16>,
@@ -30,6 +30,7 @@ struct Status {
     discord_avatar: Option<String>,
     discord_id: Option<String>,
     logged_in: bool,
+    is_owner: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -94,6 +95,7 @@ fn find_ffmpeg() -> Option<String> {
 fn get_status(state: tauri::State<AppState>) -> Status {
     let fg = win::foreground_game();
     let disc = state.discord.lock().unwrap().clone();
+    let is_owner = disc.as_ref().map(|d| d.user_id == OWNER_DISCORD_ID).unwrap_or(false);
     Status {
         recording: *state.recording.lock().unwrap(),
         game: fg.as_ref().map(|w| w.process.trim_end_matches(".exe").trim_end_matches(".EXE").to_string()),
@@ -104,6 +106,7 @@ fn get_status(state: tauri::State<AppState>) -> Status {
         discord_avatar: disc.as_ref().and_then(|d| avatar_url(&d.user_id, &d.avatar, &d.discriminator)),
         discord_id: disc.as_ref().map(|d| d.user_id.clone()),
         logged_in: disc.is_some(),
+        is_owner,
     }
 }
 
@@ -236,9 +239,63 @@ fn minecraft_request_link(req: MinecraftLinkRequest, state: tauri::State<AppStat
     Ok(format!("Linked once. Command:\n{}", command))
 }
 
+fn blocklist_path() -> PathBuf {
+    let base = dirs::data_local_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
+    let dir = base.join("Clipify");
+    let _ = fs::create_dir_all(&dir);
+    dir.join("blocklist.json")
+}
+
+fn load_blocklist_from_disk() {
+    if let Ok(data) = fs::read_to_string(blocklist_path()) {
+        if let Ok(v) = serde_json::from_str::<Vec<String>>(&data) {
+            if !v.is_empty() {
+                win::set_blocklist(v);
+            }
+        }
+    }
+}
+
+fn save_blocklist_to_disk(list: &[String]) {
+    let _ = fs::write(blocklist_path(), serde_json::to_string_pretty(list).unwrap_or_default());
+}
+
+fn require_owner(state: &tauri::State<AppState>) -> Result<(), String> {
+    let disc = state.discord.lock().map_err(|e| e.to_string())?;
+    match disc.as_ref() {
+        Some(d) if d.user_id == OWNER_DISCORD_ID => Ok(()),
+        Some(_) => Err("Only the Clipify owner can change game restrictions.".into()),
+        None => Err("Log in with Discord first".into()),
+    }
+}
+
+#[tauri::command]
+fn get_blocklist() -> Vec<String> {
+    win::get_blocklist()
+}
+
+#[tauri::command]
+fn set_blocklist(processes: Vec<String>, state: tauri::State<AppState>) -> Result<Vec<String>, String> {
+    require_owner(&state)?;
+    win::set_blocklist(processes);
+    let list = win::get_blocklist();
+    save_blocklist_to_disk(&list);
+    Ok(list)
+}
+
+#[tauri::command]
+fn reset_blocklist(state: tauri::State<AppState>) -> Result<Vec<String>, String> {
+    require_owner(&state)?;
+    win::set_blocklist(win::default_blocklist());
+    let list = win::get_blocklist();
+    save_blocklist_to_disk(&list);
+    Ok(list)
+}
+
 pub fn run() {
     let shortcut = Shortcut::new(Some(Modifiers::empty()), Code::F8);
     let existing = load_session();
+    load_blocklist_from_disk();
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, event| {
             if event.state() == ShortcutState::Pressed {
@@ -261,7 +318,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_status, set_replay_duration, save_clip, set_startup, list_clips, list_game_windows,
-            open_url, minecraft_request_link, discord_login, discord_logout, discord_friend_suggestions
+            open_url, minecraft_request_link, discord_login, discord_logout, discord_friend_suggestions,
+            get_blocklist, set_blocklist, reset_blocklist
         ])
         .run(tauri::generate_context!())
         .expect("Clipify failed to start");
