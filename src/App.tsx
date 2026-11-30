@@ -12,7 +12,7 @@ type Status = {
   recording: boolean; game: string | null; window_title: string | null;
   process_name: string | null; replay_seconds: number;
   discord_user: string | null; discord_avatar: string | null;
-  discord_id: string | null; logged_in: boolean;
+  discord_id: string | null; logged_in: boolean; is_owner: boolean;
 };
 type ClipInfo = { id: string; name: string; path: string; created_at: string };
 type FriendSuggestion = {
@@ -40,21 +40,23 @@ export default function App() {
   const [mcPlayer, setMcPlayer] = useState("");
   const [mcCommand, setMcCommand] = useState("lp user {clipify_user} parent add vip");
   const [mcResult, setMcResult] = useState<string | null>(null);
+  const [blocklist, setBlocklist] = useState<string[]>([]);
+  const [blockInput, setBlockInput] = useState("");
 
   const refreshStatus = () =>
     invoke<Status>("get_status").then((s) => { setStatus(s); setBooting(false); }).catch(() => setBooting(false));
   const refreshClips = () => invoke<ClipInfo[]>("list_clips").then(setClips).catch(() => {});
+  const loadBlocklist = () => { invoke<string[]>("get_blocklist").then(setBlocklist).catch(() => {}); };
   const loadFriends = () => {
     setFriendsLoading(true);
     invoke<FriendSuggestion[]>("discord_friend_suggestions")
-      .then(setFriends)
-      .catch(() => setFriends([]))
-      .finally(() => setFriendsLoading(false));
+      .then(setFriends).catch(() => setFriends([])).finally(() => setFriendsLoading(false));
   };
 
   useEffect(() => {
     refreshStatus();
     refreshClips();
+    loadBlocklist();
     const u1 = listen<string>("clip-saved", (e) => { setNotice(`Clip saved: ${e.payload}`); refreshClips(); refreshStatus(); });
     const u2 = listen<string>("clip-status", (e) => setNotice(e.payload));
     const u3 = listen("clip-save-requested", () => { save(); });
@@ -92,6 +94,7 @@ export default function App() {
       setStatus(s);
       setNotice(`Welcome, ${s.discord_user}`);
       loadFriends();
+      loadBlocklist();
     } catch (e) {
       setNotice(String(e));
     } finally {
@@ -101,7 +104,7 @@ export default function App() {
 
   const doLogout = async () => {
     await invoke("discord_logout");
-    setStatus(s => s ? { ...s, logged_in: false, discord_user: null, discord_avatar: null, discord_id: null } : s);
+    setStatus(s => s ? { ...s, logged_in: false, discord_user: null, discord_avatar: null, discord_id: null, is_owner: false } : s);
     setFriends([]);
     setNotice("Logged out");
   };
@@ -159,7 +162,6 @@ export default function App() {
             {loggingIn ? "Waiting for Discord…" : "Continue with Discord"}
           </button>
           <p className="gate-hint">Opens your browser. Keep Clipify open until you finish.</p>
-          <p className="gate-error">{(notice.includes("timed") || notice.includes("Port") || notice.includes("error")) ? notice : ""}</p>
         </div>
       </div>
     );
@@ -181,7 +183,7 @@ export default function App() {
           {s.discord_avatar ? <img src={s.discord_avatar} alt="" className="avatar" /> : <div className="avatar fallback">{(s.discord_user || "C")[0]}</div>}
           <div className="user-meta">
             <strong>{s.discord_user}</strong>
-            <span>Discord</span>
+            <span>{s.is_owner ? "Owner" : "Discord"}</span>
           </div>
         </div>
         <div className="label">WORKSPACE</div>
@@ -190,7 +192,7 @@ export default function App() {
         <button className={page === "friends" ? "nav active" : "nav"} onClick={() => { setPage("friends"); loadFriends(); }}><Users /> Friends</button>
         <button className={page === "minecraft" ? "nav active" : "nav"} onClick={() => setPage("minecraft")}><Link2 /> Minecraft</button>
         <div className="label gap">PREFERENCES</div>
-        <button className={page === "settings" ? "nav active" : "nav"} onClick={() => setPage("settings")}><Settings /> Settings</button>
+        <button className={page === "settings" ? "nav active" : "nav"} onClick={() => { setPage("settings"); loadBlocklist(); }}><Settings /> Settings</button>
         <div className="sidebottom">
           <button className="nav" onClick={openSupport}><MessageCircle size={16} /> Support</button>
           <button className="nav" onClick={openWebsite}><Globe size={16} /> Website</button>
@@ -205,6 +207,7 @@ export default function App() {
             {s.discord_avatar ? <img src={s.discord_avatar} alt="" className="top-avatar" /> : <b>{(s.discord_user || "C")[0]}</b>}
           </div>
         </header>
+
         {page === "home" && (
           <section className="content">
             <div className="welcome">
@@ -254,6 +257,7 @@ export default function App() {
             </div>
           </section>
         )}
+
         {page === "clips" && (
           <section className="content">
             <div className="eyebrow">YOUR LIBRARY</div>
@@ -273,6 +277,7 @@ export default function App() {
             )}
           </section>
         )}
+
         {page === "friends" && (
           <section className="content">
             <div className="eyebrow">SOCIAL</div>
@@ -301,6 +306,7 @@ export default function App() {
             )}
           </section>
         )}
+
         {page === "minecraft" && (
           <section className="content">
             <div className="eyebrow">SERVER LINK</div>
@@ -320,6 +326,7 @@ export default function App() {
             </div>
           </section>
         )}
+
         {page === "settings" && (
           <section className="content">
             <div className="eyebrow">PREFERENCES</div>
@@ -336,6 +343,33 @@ export default function App() {
                 <div><strong>Discord Rich Presence</strong><p>Shows clipping status while recording.</p></div>
                 <em>{s.recording ? "Active" : "Idle"}</em>
               </div>
+              {s.is_owner && (
+                <div className="setting" style={{ flexDirection: "column", alignItems: "stretch", gap: 12 }}>
+                  <div>
+                    <strong>Game restrictions (owner)</strong>
+                    <p>Blocked process names. Only your Discord account can edit this list.</p>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {blocklist.map(p => (
+                      <button key={p} className="ghost" style={{ fontSize: 10 }} onClick={() => {
+                        const next = blocklist.filter(x => x !== p);
+                        invoke<string[]>("set_blocklist", { processes: next }).then(setBlocklist).catch(e => setNotice(String(e)));
+                      }} title="Remove">{p} ×</button>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input value={blockInput} onChange={e => setBlockInput(e.target.value)} placeholder="process.exe" style={{ flex: 1, background: "#0e0e12", border: "1px solid #2a2a35", color: "#eee", borderRadius: 10, padding: "10px 12px", font: "12px Inter" }} />
+                    <button className="primary" style={{ padding: "8px 14px" }} onClick={() => {
+                      if (!blockInput.trim()) return;
+                      const next = [...blocklist, blockInput.trim()];
+                      invoke<string[]>("set_blocklist", { processes: next }).then(l => { setBlocklist(l); setBlockInput(""); }).catch(e => setNotice(String(e)));
+                    }}>Add</button>
+                    <button className="ghost" onClick={() => {
+                      invoke<string[]>("reset_blocklist").then(setBlocklist).catch(e => setNotice(String(e)));
+                    }}>Reset</button>
+                  </div>
+                </div>
+              )}
               <div className="setting">
                 <div><strong>Launch on startup</strong><p>Open Clipify when Windows starts.</p></div>
                 <button className={startup ? "toggle on" : "toggle"} onClick={() => {
@@ -374,6 +408,7 @@ export default function App() {
             </div>
           </section>
         )}
+
         <footer>
           <span><i /> {notice}</span>
           <span>{s.game ? `Clipping: ${s.game}` : "Made for your best moments."}</span>
