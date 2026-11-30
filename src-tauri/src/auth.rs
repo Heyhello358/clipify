@@ -8,6 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 pub const DISCORD_CLIENT_ID: &str = "1576816469206106212";
+pub const OWNER_DISCORD_ID: &str = "1094891598107652167";
 const OAUTH_PORT: u16 = 58432;
 const OAUTH_REDIRECT: &str = "http://127.0.0.1:58432/callback";
 
