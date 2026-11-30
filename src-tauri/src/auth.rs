@@ -87,6 +87,39 @@ fn fetch_me(token: &str) -> Result<DiscordSession, String> {
     })
 }
 
+fn exchange_code(code: &str) -> Result<String, String> {
+    // User OAuth code flow only (no bot). Discord requires client_secret.
+    let secret = std::env::var("DISCORD_CLIENT_SECRET").unwrap_or_default();
+    if secret.is_empty() {
+        return Err(
+            "Set DISCORD_CLIENT_SECRET env var to your Discord app Client Secret (Developer Portal → OAuth2). No bot/server install is used."
+                .into(),
+        );
+    }
+    let client = reqwest::blocking::Client::new();
+    let res = client
+        .post("https://discord.com/api/oauth2/token")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .form(&[
+            ("client_id", DISCORD_CLIENT_ID),
+            ("client_secret", secret.as_str()),
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", OAUTH_REDIRECT),
+        ])
+        .send()
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        let body = res.text().unwrap_or_default();
+        return Err(format!("Token exchange failed: {}", body.chars().take(300).collect::<String>()));
+    }
+    let v: serde_json::Value = res.json().map_err(|e| e.to_string())?;
+    v["access_token"]
+        .as_str()
+        .map(|s| s.to_string())
+        .ok_or_else(|| "No access_token in Discord response".to_string())
+}
+
 fn urlencoding_encode(s: &str) -> String {
     s.bytes().map(|b| match b {
         b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
@@ -121,11 +154,14 @@ pub fn discord_oauth_login() -> Result<DiscordSession, String> {
     let listener = TcpListener::bind(("127.0.0.1", OAUTH_PORT))
         .map_err(|e| format!("Port {} in use: {}", OAUTH_PORT, e))?;
     listener.set_nonblocking(true).ok();
+
+    // User login only — identify + email + guilds. No bot, no applications.commands, no guilds.join.
     let auth = format!(
-        "https://discord.com/api/oauth2/authorize?client_id={}&response_type=token&redirect_uri={}&scope=identify%20guilds",
+        "https://discord.com/api/oauth2/authorize?client_id={}&response_type=code&redirect_uri={}&scope=identify%20email%20guilds",
         DISCORD_CLIENT_ID, urlencoding_encode(OAUTH_REDIRECT)
     );
     open_browser(&auth)?;
+
     let start = std::time::Instant::now();
     loop {
         if start.elapsed() > Duration::from_secs(120) {
@@ -139,20 +175,39 @@ pub fn discord_oauth_login() -> Result<DiscordSession, String> {
                 let req = String::from_utf8_lossy(&buf[..n]);
                 let first = req.lines().next().unwrap_or("").to_string();
                 let path = first.split_whitespace().nth(1).unwrap_or("").to_string();
+
                 let mut token: Option<String> = None;
+                let mut auth_code: Option<String> = None;
                 if let Some(idx) = path.find("access_token=") {
                     let rest = &path[idx + 13..];
                     let t = rest.split('&').next().unwrap_or("").split('#').next().unwrap_or("");
                     if !t.is_empty() { token = Some(urlencoding_decode(t)); }
                 }
-                let html = if token.is_some() {
+                if let Some(idx) = path.find("code=") {
+                    let rest = &path[idx + 5..];
+                    let c = rest.split('&').next().unwrap_or("").split('#').next().unwrap_or("");
+                    if !c.is_empty() { auth_code = Some(urlencoding_decode(c)); }
+                }
+
+                let html = if token.is_some() || auth_code.is_some() {
                     r#"<!DOCTYPE html><html><body style="background:#0b0b0f;color:#fff;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h1 style="color:#00BFFF">You are in</h1><p>Return to Clipify.</p></div></body></html>"#
                 } else {
                     r#"<!DOCTYPE html><html><body style="background:#0b0b0f;color:#fff;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0"><div><h1 style="color:#00BFFF">Clipify</h1><p>Finishing login…</p></div>
-<script>(function(){var h=location.hash?location.hash.slice(1):'';var q=location.search?location.search.slice(1):'';var p=new URLSearchParams(h||q);var t=p.get('access_token');if(t)location.replace('/callback?access_token='+encodeURIComponent(t));})();</script></body></html>"#
+<script>(function(){var h=location.hash?location.hash.slice(1):'';var q=location.search?location.search.slice(1):'';var p=new URLSearchParams(h||q);var t=p.get('access_token');var c=p.get('code');if(t)location.replace('/callback?access_token='+encodeURIComponent(t));else if(c)location.replace('/callback?code='+encodeURIComponent(c));})();</script></body></html>"#
                 };
                 let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", html.len(), html);
                 let _ = stream.write_all(resp.as_bytes());
+
+                if token.is_none() {
+                    if let Some(code) = auth_code {
+                        match exchange_code(&code) {
+                            Ok(tok) => token = Some(tok),
+                            Err(e) => {
+                                return Err(e);
+                            }
+                        }
+                    }
+                }
                 if let Some(t) = token {
                     let session = fetch_me(&t)?;
                     save_session(&session);
